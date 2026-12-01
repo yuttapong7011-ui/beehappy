@@ -1,0 +1,11 @@
+# ไฟล์ที่ PyInstaller สร้าง
+build/
+dist/
+*.spec
+__pycache__/
+*.pyc
+
+# ไฟล์ชั่วคราวตอนอัปเดตโปรแกรม
+BeeHappy_update.exe
+BeeHappy_updater.bat
+BeeHappy_restart.bat

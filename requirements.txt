@@ -1,0 +1,8 @@
+pyautogui
+mss
+pytesseract
+opencv-python
+pillow
+numpy
+pywin32
+pypresence
