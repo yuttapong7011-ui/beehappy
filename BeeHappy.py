@@ -1,6 +1,11 @@
 """
 BeeHappy 2.1 · Hive Console — สุ่ม Reset อัตโนมัติ แล้วหยุดเมื่อได้ค่าที่ต้องการ
 
+ใหม่ใน 2.4.0:
+  • โหมดที่ 7 "🎩 Luna Hat": หมวด Luna Jade ที่หลัง Reset ต้อง "เลือกฝั่งซ้าย/ขวา แล้วกด Select"
+    อ่านค่าทั้ง 2 ฝั่ง (Pre-changes / Post-changes) เทียบกับเป้าหมาย → ตรงฝั่งไหนก็คลิกฝั่งนั้น + Select แล้วหยุด
+    ถ้ายังไม่ตรง เลือกฝั่ง (เก็บซ้าย / เก็บฝั่งที่ดีกว่า / เก็บขวา / ไม่เลือก) + Select แล้ว Reset ต่อให้เอง
+
 ใหม่ใน 2.3.0:
   • ไม่สร้างไฟล์ตั้งค่าข้าง .exe อีกต่อไป: เก็บทุกอย่างใน Registry (HKCU\\Software\\BeeHappy)
     นำเข้าค่าจากไฟล์เก่าให้อัตโนมัติ · ไฟล์ log / ภาพ debug ย้ายไป %LOCALAPPDATA%\\BeeHappy
@@ -134,7 +139,7 @@ GIF_NAME = "BeeHappy_Gif.gif"
 ICO_NAME = "BeeHappy.ico"
 
 # ---- อัปเดตอัตโนมัติ: ทุกครั้งที่ปล่อยเวอร์ชันใหม่ ให้เพิ่มเลขนี้ แล้วอัปโหลด version.json + BeeHappy.exe
-APP_VERSION = "2.3.0"
+APP_VERSION = "2.4.0"
 UPDATE_URL = "https://github.com/yuttapong7011-ui/beehappy/releases/latest/download/version.json"   # ลิงก์ตรงไปที่ไฟล์ version.json (https) เช่น https://raw.githubusercontent.com/ชื่อ/รีโป/main/version.json  (ว่าง = ปิดระบบอัปเดต)
 
 # ---- Discord สถานะ "กำลังเล่น BeeHappy": ใส่ Application ID จาก https://discord.com/developers/applications  (ว่าง = ปิดฟีเจอร์นี้)
@@ -278,10 +283,18 @@ PROFILES["clothing"] = {
     "options": [],
     "tagline": "Clothing (3 ช่อง): พิมพ์คำ + ล็อคเลข/ตั้งแต่…ขึ้นไป/ช่วงค่า และเปิดผลรวมทั้ง 3 ช่องแยกได้",
 }
-PROFILE_ORDER = ["jade", "rune", "ancient", "weapon", "clothing"]
+PROFILES["lunahat"] = {
+    "name": "Luna Hat", "tab": "🎩 Luna Hat · ซ้าย/ขวา", "slots": 6, "options": [],
+    "tagline": "Luna Hat (6 ช่อง): Reset แล้วอ่านทั้งฝั่งซ้าย/ขวา ตรงฝั่งไหนก็เลือกฝั่งนั้น + กด Select แล้วหยุด ไม่ตรงก็เลือกฝั่ง + Select แล้ว Reset ต่อ",
+}
+PROFILE_ORDER = ["jade", "lunahat", "rune", "ancient", "weapon", "clothing"]
+JADE_LIKE = ("jade", "lunahat")      # โหมดที่ตรวจแบบ 'แถว i = ช่อง i' เหมือนกัน
+HAT_FAIL_LABELS = [("left", "เก็บฝั่งซ้าย (ของเดิม)"), ("better", "เก็บฝั่งที่ดีกว่า"),
+                   ("right", "เก็บฝั่งขวา (ใหม่)"), ("none", "ไม่เลือก · Reset ต่อเลย")]
 # ไอคอน + คำอธิบายสั้นๆ ที่แสดงบนการ์ดเลือกโหมด
 for _k, (_ic, _sb) in {
-    "jade": ("🌙", "6 ช่อง · ตามบรรทัด"), "rune": ("🔮", "3 ช่อง · สลับช่องได้"),
+    "jade": ("🌙", "6 ช่อง · ตามบรรทัด"), "lunahat": ("🎩", "ซ้าย/ขวา · กด Select"),
+    "rune": ("🔮", "3 ช่อง · สลับช่องได้"),
     "ancient": ("🏺", "ผลรวม % ทุกช่อง"), "weapon": ("⚔", "ผลรวมค่า 3 แถว"),
     "clothing": ("👕", "ค่า · ช่วง · ผลรวม"),
 }.items():
@@ -572,6 +585,12 @@ def default_profile(key):
     if key == "jade":
         for idx, val in JADE_PRESET.items():
             p["targets"][idx] = {"on": True, "keywords": JADE_PRESET_KEYWORDS, "cmp": "=", "value": val}
+    if key == "lunahat":
+        p.update({"region_l": None, "region_l_rel": None,       # กรอบฝั่งซ้าย (Pre-changes) · ส่วน region = ฝั่งขวา (Post-changes)
+                  "pick_l": None, "pick_l_rel": None,           # จุดคลิกเลือกฝั่งซ้าย / ขวา
+                  "pick_r": None, "pick_r_rel": None,
+                  "select": None, "select_rel": None,           # ปุ่ม Select
+                  "on_fail": "left"})                           # ถ้ารอบนี้ยังไม่ตรง: left / better / right / none
     if key == "rune":
         p.update({"search_slots": "2,3", "goal": "all"})
     if key == "clothing":
@@ -1375,7 +1394,7 @@ def evaluate(entries, cfg):
             return False, {}
         s_, tgt = sum(vals), float(cfg["target_sum"])
         return (s_ >= tgt if cfg["cmp"] == ">=" else abs(s_ - tgt) < 1e-9), {"vals": vals, "sum": s_}
-    if cfg["profile"] == "jade":
+    if cfg["profile"] in JADE_LIKE:
         # แต่ละแถวที่เปิดไว้ผูกกับช่องเดียวกัน (แถว i = ช่อง i) ต้องตรงครบทุกแถว
         matches, ok_all, any_on = {}, True, False
         for i, tg in enumerate(cfg["targets"]):
@@ -1439,7 +1458,7 @@ def discord_target_text(run):
             return f"ผลรวม % {run.get('cmp', '>=')} {run.get('target_sum', '')}".strip()
         if key == "weapon":
             return f"{run.get('stat_name', '')} ผลรวม {run.get('cmp', '>=')} {run.get('target_sum', '')}".strip()
-        if key == "jade":
+        if key in JADE_LIKE:
             return ", ".join(f"ช่อง {s} {first(run['targets'][s - 1])}" for s in run.get("slots", []))
         act = [t for t in run.get("targets", []) if (jade_active(t) if key == "clothing" else t.get("on"))]
         parts = [first(t) for t in act]
@@ -1482,7 +1501,7 @@ def explain_result(cfg, entries, matches, resets):
     def nums(vals):
         return " + ".join(fmt_num(v) for v in vals) if vals else "0"
 
-    if key == "jade":
+    if key in JADE_LIKE:
         act = [(i, t) for i, t in enumerate(cfg["targets"]) if jade_active(t)]
         info["headline"] = f"ตรงครบทั้ง {len(act)} แถวที่เปิดไว้พร้อมกัน"
         info["why"] = ("Jade Luna ผูกแต่ละแถวเข้ากับช่องเดียวกันในเกม (แถว 1 = ช่อง 1, แถว 2 = ช่อง 2 …) "
@@ -1635,7 +1654,7 @@ def check_goal(cfg):
         out.append(make_problem(title, why, fix, tab="goal", sev=sev))
 
     nothing = ("ยังไม่ได้ตั้งเป้าหมาย", "ไม่มีแถวไหนที่ตั้งไว้ครบ โปรแกรมจึงไม่รู้ว่าต้องหยุดเมื่อเจออะไร")
-    if key in ("jade", "rune", "clothing"):
+    if key in ("jade", "lunahat", "rune", "clothing"):
         tgs, slots = cfg["targets"], cfg.get("slots") or []
         if key == "rune":
             act = [t for t in tgs if t["on"]]
@@ -1658,7 +1677,7 @@ def check_goal(cfg):
                 add("แถว " + ", ".join(map(str, blank)) + " ติ๊กเปิดไว้ แต่ยังไม่ได้ใส่คำหรือค่า จึงไม่ถูกตรวจ",
                     "แถวที่เปิดอยู่แต่ช่องคำและช่องค่าว่างทั้งคู่ โปรแกรมจะข้ามแถวนั้น ทั้งที่คุณอาจคิดว่ากำลังตรวจอยู่",
                     ["แท็บ ② → ใส่คำหรือค่าในแถวเหล่านั้น หรือปิดสวิตช์แถวที่ไม่ใช้"], sev="warn")
-        if key == "jade":
+        if key in JADE_LIKE:
             total = cfg["total_slots"]
             far = [i for i, t in enumerate(tgs, 1) if jade_active(t) and i > total]
             if far:
@@ -1736,15 +1755,21 @@ def check_goal(cfg):
 
 def check_geometry(run, screen=None, client=None):
     """ตรวจพิกัดปุ่ม/กรอบ: ยังอยู่ในจอ (โหมดหน้าจอจริง) หรือในหน้าต่างเกม (โหมดหลังวินโดว์ ส่ง client=(กว้าง, สูง)) ไหม
-    ในโหมดหลังวินโดว์ run ต้องเป็นพิกัดเทียบกับหน้าต่างเกมแล้ว"""
+    ในโหมดหลังวินโดว์ run ต้องเป็นพิกัดเทียบกับหน้าต่างเกมแล้ว  (Luna Hat: ตรวจกรอบซ้าย + จุดเลือกฝั่ง + ปุ่ม Select ด้วย)"""
     out = []
-    reg = run["region"]
+    regs = [("กรอบอ่านค่า", run["region"])]
+    if run.get("region_l"):
+        regs.append(("กรอบอ่านค่าฝั่งซ้าย", run["region_l"]))
     pts = [("ปุ่ม Reset", run["btn"])] + ([("ปุ่มยืนยัน", run["confirm"])] if run.get("confirm") else [])
-    if reg["width"] < 30 or reg["height"] < 12:
-        out.append(make_problem(
-            "กรอบอ่านค่าเล็กเกินไป",
-            f"กรอบกว้างแค่ {reg['width']}×{reg['height']} พิกเซล เล็กเกินกว่าจะมีตัวอักษรครบ จึงอ่านไม่ออก",
-            ["แท็บ ① → การ์ด 'กรอบอ่านค่า' กด 'ตั้งกรอบ (2 จุด)' ใหม่ ชี้มุมซ้ายบนแล้วมุมขวาล่าง ให้ครอบทุกแถวสเตตัสในเกม"], tab="setup"))
+    for nm, k_ in (("จุดเลือกฝั่งซ้าย", "pick_l"), ("จุดเลือกฝั่งขวา", "pick_r"), ("ปุ่ม Select", "select")):
+        if run.get(k_):
+            pts.append((nm, run[k_]))
+    for rn, reg in regs:
+        if reg["width"] < 30 or reg["height"] < 12:
+            out.append(make_problem(
+                f"{rn}เล็กเกินไป",
+                f"กรอบกว้างแค่ {reg['width']}×{reg['height']} พิกเซล เล็กเกินกว่าจะมีตัวอักษรครบ จึงอ่านไม่ออก",
+                [f"แท็บ ① → การ์ด '{rn}' กด 'ตั้งกรอบ (2 จุด)' ใหม่ ชี้มุมซ้ายบนแล้วมุมขวาล่าง ให้ครอบทุกแถวสเตตัสในเกม"], tab="setup"))
     if run["mode"] == "screen":
         for name, p in pts:
             if p[0] <= 1 and p[1] <= 1:
@@ -1760,11 +1785,12 @@ def check_geometry(run, screen=None, client=None):
                         f"ตำแหน่ง {name} อยู่นอกหน้าจอ",
                         f"ตั้งไว้ที่ ({p[0]}, {p[1]}) แต่หน้าจอตอนนี้กว้าง {W}×{H} มักเกิดจากเปลี่ยนความละเอียดจอ ถอดจอเสริม หรือย้ายเกมไปอีกจอหลังตั้งค่าไว้",
                         [f"แท็บ ① → กด 'ชี้ตำแหน่ง' ของ {name} ใหม่ ตอนที่เกมอยู่ตำแหน่งปัจจุบัน"], tab="setup"))
-            if reg["left"] < L or reg["top"] < T or reg["left"] + reg["width"] > L + W or reg["top"] + reg["height"] > T + H:
-                out.append(make_problem(
-                    "กรอบอ่านค่าอยู่นอกหน้าจอ (หรือตกขอบจอ)",
-                    f"กรอบอยู่ที่ ({reg['left']}, {reg['top']}) ขนาด {reg['width']}×{reg['height']} แต่หน้าจอตอนนี้กว้าง {W}×{H} มักเกิดจากเปลี่ยนความละเอียดจอหรือย้ายเกมไปอีกจอ",
-                    ["แท็บ ① → กด 'ตั้งกรอบ (2 จุด)' ใหม่ ตอนที่เกมอยู่ตำแหน่งปัจจุบัน"], tab="setup"))
+            for rn, reg in regs:
+                if reg["left"] < L or reg["top"] < T or reg["left"] + reg["width"] > L + W or reg["top"] + reg["height"] > T + H:
+                    out.append(make_problem(
+                        f"{rn}อยู่นอกหน้าจอ (หรือตกขอบจอ)",
+                        f"กรอบอยู่ที่ ({reg['left']}, {reg['top']}) ขนาด {reg['width']}×{reg['height']} แต่หน้าจอตอนนี้กว้าง {W}×{H} มักเกิดจากเปลี่ยนความละเอียดจอหรือย้ายเกมไปอีกจอ",
+                        [f"แท็บ ① → กด 'ตั้งกรอบ (2 จุด)' ของ{rn} ใหม่ ตอนที่เกมอยู่ตำแหน่งปัจจุบัน"], tab="setup"))
     elif client:
         W, H = client
         for name, p in pts:
@@ -1773,11 +1799,12 @@ def check_geometry(run, screen=None, client=None):
                     f"ตำแหน่ง {name} อยู่นอกหน้าต่างเกม",
                     f"ตำแหน่ง ({p[0]}, {p[1]}) แต่หน้าต่างเกมตอนนี้กว้าง {W}×{H} มักเกิดจากย่อ/ขยายหน้าต่างเกมหรือเปลี่ยนความละเอียดหลังตั้งค่า",
                     ["แท็บ ① → กด 'เลือกหน้าต่างเกม' ใหม่ แล้วชี้ตำแหน่งปุ่ม/กรอบใหม่ โดยไม่เปลี่ยนขนาดหน้าต่างอีก"], tab="setup"))
-        if reg["left"] < 0 or reg["top"] < 0 or reg["left"] + reg["width"] > W or reg["top"] + reg["height"] > H:
-            out.append(make_problem(
-                "กรอบอ่านค่าอยู่นอกหน้าต่างเกม",
-                f"กรอบอยู่ที่ ({reg['left']}, {reg['top']}) ขนาด {reg['width']}×{reg['height']} แต่หน้าต่างเกมตอนนี้กว้าง {W}×{H}",
-                ["แท็บ ① → กด 'เลือกหน้าต่างเกม' ใหม่ แล้วกด 'ตั้งกรอบ (2 จุด)' ใหม่ โดยไม่เปลี่ยนขนาดหน้าต่างอีก"], tab="setup"))
+        for rn, reg in regs:
+            if reg["left"] < 0 or reg["top"] < 0 or reg["left"] + reg["width"] > W or reg["top"] + reg["height"] > H:
+                out.append(make_problem(
+                    f"{rn}อยู่นอกหน้าต่างเกม",
+                    f"กรอบอยู่ที่ ({reg['left']}, {reg['top']}) ขนาด {reg['width']}×{reg['height']} แต่หน้าต่างเกมตอนนี้กว้าง {W}×{H}",
+                    ["แท็บ ① → กด 'เลือกหน้าต่างเกม' ใหม่ แล้วกด 'ตั้งกรอบ (2 จุด)' ใหม่ โดยไม่เปลี่ยนขนาดหน้าต่างอีก"], tab="setup"))
     return out
 
 
@@ -2166,6 +2193,7 @@ LOG_COL = {"ok": "#6EE09A", "warn": "#FFC042", "dim": "#8F8366", "info": "#7DBBF
 
 MODE_NOTES = {
     "jade": "แต่ละแถวผูกกับช่องเดียวกันในเกม · ต้องตรงครบทุกแถวที่เปิดพร้อมกัน",
+    "lunahat": "ตั้งเป้าหมายครั้งเดียว ใช้เช็กทั้งฝั่งซ้าย (Pre) และขวา (Post) · ฝั่งไหนตรงครบก็เลือกฝั่งนั้น + Select",
     "rune": "สุ่มเฉพาะช่องที่เลือก สกิลจะออกช่องไหนก็ได้",
     "ancient": "อ่านเลข % ของทุกช่องมารวมกัน แล้วหยุดเมื่อผลรวมถึงเป้า",
     "weapon": "นับผลรวมสเตตัสที่เลือกในทุกแถว ออกแถวไหนก็ได้",
@@ -2928,27 +2956,48 @@ class App(tk.Tk):
         self.btn(tr, "เลือกไฟล์ tesseract.exe", self.pick_tesseract, "ghost", h=34).pack(side="right")
 
         b = self.card(body, "ตำแหน่งบนหน้าจอ", "ตั้งแยกต่อโหมด · กดปุ่มแล้วชี้เมาส์ไปที่เป้าภายใน 4 วินาที", 2)
+        self.tile_val = {}
+        hat = self.key == "lunahat"
+
+        def make_tiles(parent, specs, wrap):
+            for i, (key, title, hint, buttons) in enumerate(specs):
+                t = tk.Frame(parent, bg=P["surface2"], padx=14, pady=12)
+                t.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 10, 0))
+                parent.columnconfigure(i, weight=1, uniform="tile")
+                self.lbl(t, title, 11, True, bg=P["surface2"]).pack(anchor="w")
+                v = self.lbl(t, "ยังไม่ได้ตั้ง", 10, bg=P["surface2"], wraplength=px(wrap), justify="left")
+                v.pack(anchor="w", pady=(6, 2))
+                self.lbl(t, hint, 8, muted=True, bg=P["surface2"], wraplength=px(wrap), justify="left").pack(anchor="w", pady=(0, 10))
+                r = tk.Frame(t, bg=P["surface2"])
+                r.pack(anchor="w", side="bottom")
+                for text, cmd, kind in buttons:
+                    self.btn(r, text, cmd, kind, h=32, size=9).pack(side="left", padx=(0, 6))
+                self.tile_val[key] = v
+
         tiles = tk.Frame(b, bg=P["surface"])
         tiles.pack(fill="x")
-        self.tile_val = {}
-        specs = [
+        make_tiles(tiles, [
             ("btn", "ปุ่ม Reset", "ปุ่มที่กดเพื่อสุ่มใหม่", [("ชี้ตำแหน่ง", self.cal_btn, "primary")]),
-            ("confirm", "ปุ่มยืนยัน", "ไม่บังคับ — ใช้เมื่อเกมมีหน้าต่างถามซ้ำ", [("ชี้ตำแหน่ง", self.cal_confirm, "ghost"), ("ล้าง", self.clear_confirm, "ghost")]),
-            ("region", "กรอบอ่านค่า", "ชี้มุมซ้ายบน แล้วมุมขวาล่าง ครอบทุกแถวสเตตัส", [("ตั้งกรอบ (2 จุด)", self.cal_region, "primary")]),
-        ]
-        for i, (key, title, hint, buttons) in enumerate(specs):
-            t = tk.Frame(tiles, bg=P["surface2"], padx=14, pady=12)
-            t.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 10, 0))
-            tiles.columnconfigure(i, weight=1, uniform="tile")
-            self.lbl(t, title, 11, True, bg=P["surface2"]).pack(anchor="w")
-            v = self.lbl(t, "ยังไม่ได้ตั้ง", 10, bg=P["surface2"], wraplength=px(190), justify="left")
-            v.pack(anchor="w", pady=(6, 2))
-            self.lbl(t, hint, 8, muted=True, bg=P["surface2"], wraplength=px(190), justify="left").pack(anchor="w", pady=(0, 10))
-            r = tk.Frame(t, bg=P["surface2"])
-            r.pack(anchor="w", side="bottom")
-            for text, cmd, kind in buttons:
-                self.btn(r, text, cmd, kind, h=32, size=9).pack(side="left", padx=(0, 6))
-            self.tile_val[key] = v
+            ("confirm", "ปุ่มยืนยัน", "ไม่บังคับ — ใช้เมื่อเกมมีหน้าต่างถามซ้ำหลังกด Reset",
+             [("ชี้ตำแหน่ง", self.cal_confirm, "ghost"), ("ล้าง", self.clear_confirm, "ghost")]),
+            ("region", "กรอบฝั่งขวา · Post-changes" if hat else "กรอบอ่านค่า",
+             "ชี้มุมซ้ายบน แล้วมุมขวาล่าง ครอบทุกแถวสเตตัส" + (" ฝั่งขวา (ค่าที่เพิ่งสุ่มได้)" if hat else ""),
+             [("ตั้งกรอบ (2 จุด)", self.cal_region, "primary")]),
+        ], 190)
+        if hat:
+            tiles2 = tk.Frame(b, bg=P["surface"])
+            tiles2.pack(fill="x", pady=(10, 0))
+            make_tiles(tiles2, [
+                ("region_l", "กรอบฝั่งซ้าย · Pre", "ครอบทุกแถวฝั่งซ้าย (ค่าปัจจุบัน)", [("ตั้งกรอบ (2 จุด)", self.cal_region_l, "primary")]),
+                ("pick_l", "จุดเลือกฝั่งซ้าย", "จุดที่คลิกเพื่อเลือกฝั่งซ้าย",
+                 [("ชี้ตำแหน่ง", lambda: self.cal_point("pick_l", "ชี้ที่ฝั่งซ้าย (จุดที่คลิกเพื่อเลือก)"), "primary")]),
+                ("pick_r", "จุดเลือกฝั่งขวา", "จุดที่คลิกเพื่อเลือกฝั่งขวา",
+                 [("ชี้ตำแหน่ง", lambda: self.cal_point("pick_r", "ชี้ที่ฝั่งขวา (จุดที่คลิกเพื่อเลือก)"), "primary")]),
+                ("select", "ปุ่ม Select", "ปุ่ม Select ที่กดยืนยันฝั่งที่เลือก",
+                 [("ชี้ตำแหน่ง", lambda: self.cal_point("select", "ชี้ที่ปุ่ม Select"), "primary")]),
+            ], 150)
+            self.lbl(b, "ลำดับที่โปรแกรมทำ: กด Reset → อ่านค่าฝั่งขวา → ตรงเป้าหมาย? คลิกฝั่งขวา + Select แล้วหยุด · ไม่ตรง → เลือกฝั่ง + Select ตามที่ตั้งในแท็บ ② แล้ว Reset ต่อ",
+                     9, muted=True, wraplength=px(700), justify="left").pack(anchor="w", pady=(10, 0))
 
         b = self.card(body, "ทดสอบก่อนเริ่ม", "แนะนำให้ทดสอบอ่านค่าทุกครั้งที่ย้ายหน้าต่างเกม", 3)
         r = tk.Frame(b, bg=P["surface"])
@@ -3118,7 +3167,13 @@ class App(tk.Tk):
             self.build_rows(b, key, pc, v)
             if key == "clothing":
                 self.build_clothing_sum(body, pc, v)
+            if key == "lunahat":
+                self.build_hat_options(body, pc, v)
             hint = {
+                "lunahat": ("ตั้งเหมือน Jade Luna: แถว 1 = แถวบนสุดของทั้งสองฝั่ง ... แถว 6 = แถวล่างสุด\n"
+                            "ใส่คำ เช่น Dreamy หรือ Main Skill  +  ค่าตัวเลข เช่น 100 → แถวนั้นต้องเป็นสเตตัสนั้นและมีค่านั้น\n"
+                            "แถวที่เป็นตัวเลข 2 ค่า (เช่น Attk Power +100000 Magic Attk +100000) โปรแกรมเทียบกับค่าท้ายสุดของแถว\n"
+                            "ฝั่งไหนตรงครบทุกแถวที่เปิดก่อน โปรแกรมจะคลิกเลือกฝั่งนั้น แล้วกด Select ให้เอง"),
                 "jade": ("คำที่ต้องเจอ = Magic Def → บรรทัดนั้นต้องเป็นสเตตัส Magic Def\n"
                          "คำที่ต้องเจอ = 2nd|Spec → เจอ 2nd หรือ Spec อย่างใดอย่างหนึ่งก็ผ่าน\n"
                          "ค่าตัวเลข: เว้นว่าง = ไม่สนค่า / ใส่ 150 = ต้องได้ +150 พอดี\n"
@@ -3152,6 +3207,17 @@ class App(tk.Tk):
         v["summary"].pack(fill="x", padx=14, pady=(2, 10))
         return sc
 
+    def build_hat_options(self, body, pc, v):
+        P = self.P
+        b = self.card(body, "เมื่อรอบนี้ยังไม่ตรงเป้าหมาย", "เกมให้เลือกฝั่ง + กด Select ก่อนจึงจะ Reset ต่อได้")
+        cur = pc.get("on_fail", "left")
+        v["on_fail"] = self.sv(cur if cur in dict(HAT_FAIL_LABELS) else "left")
+        Seg(b, v["on_fail"], HAT_FAIL_LABELS, P, self.fnt(10, True), pad=10).pack(anchor="w")
+        self.lbl(b, "เก็บฝั่งซ้าย = คลิกฝั่งซ้าย + Select (ของเดิมไม่เปลี่ยน ปลอดภัยสุด)  ·  เก็บฝั่งที่ดีกว่า = เลือกฝั่งที่ตรงเป้าหมายมากแถวกว่า (เท่ากัน = ซ้าย)\n"
+                    "เก็บฝั่งขวา = เอาค่าใหม่ทุกครั้ง  ·  ไม่เลือก = ข้ามขั้นเลือกฝั่ง กด Reset ต่อเลย (ใช้ถ้าเกมอนุญาต)\n"
+                    "เมื่อฝั่งใดตรงเป้าหมาย โปรแกรมจะเลือกฝั่งนั้น + กด Select แล้วหยุดให้เองเสมอ ไม่ว่าตั้งข้อนี้เป็นอะไร",
+                 9, muted=True, wraplength=px(640), justify="left").pack(anchor="w", pady=(10, 0))
+
     def build_rows(self, b, key, pc, v):
         P, pf = self.P, PROFILES[key]
         fb = self.fnt(9, True)
@@ -3159,6 +3225,7 @@ class App(tk.Tk):
         g.pack(fill="x")
         g.columnconfigure(2, weight=1)
         heads = {"jade": ["เปิด", "แถว", "คำที่ต้องเจอ  ( | = หรือ )", "", "ค่าตัวเลข", ""],
+                 "lunahat": ["เปิด", "แถว", "คำที่ต้องเจอ  ( | = หรือ )", "", "ค่าตัวเลข", ""],
                  "rune": ["เปิด", "#", "สกิลที่ต้องการ", "เงื่อนไขค่า", "ค่า", ""],
                  "clothing": ["เปิด", "#", "คำที่ต้องเจอ  ( | = หรือ )", "เงื่อนไขค่า", "ค่า / ต่ำสุด", "ถึง"]}[key]
         for c, t in enumerate(heads):
@@ -3177,7 +3244,7 @@ class App(tk.Tk):
                 make_filter(cb, kw, pf["options"])
             else:
                 Field(g, kw, P, self.fnt(10), width=26).grid(row=r, column=2, padx=6, sticky="ew")
-            if key != "jade":
+            if key not in JADE_LIKE:
                 Seg(g, cmp_, CMP_CLOTH if key == "clothing" else CMP_SHORT, P, self.fnt(9, True), pad=8).grid(row=r, column=3, padx=6)
             vf = Field(g, val, P, self.fnt(10), width=8, justify="center")
             vf.grid(row=r, column=4, padx=6)
@@ -3236,7 +3303,7 @@ class App(tk.Tk):
         try:
             if self.key in SUM_PROFILES:
                 return True
-            if self.key == "jade":
+            if self.key in JADE_LIKE:
                 return any(jade_active(t) for t in c["targets"])
             if self.key == "clothing":
                 return any(jade_active(t) for t in c["targets"]) or bool(c.get("sum_on"))
@@ -3249,6 +3316,10 @@ class App(tk.Tk):
         items = [("Tesseract", bool(self.tess_ok)), ("ปุ่ม Reset", bool(c["btn"])), ("กรอบอ่านค่า", bool(c["region"]))]
         if self.mode_var.get() == "window":
             items.append(("หน้าต่างเกม", self.window_ok()))
+        if self.key == "lunahat":
+            items.append(("กรอบฝั่งซ้าย", bool(c.get("region_l"))))
+            items.append(("จุดเลือกซ้าย/ขวา", bool(c.get("pick_l") and c.get("pick_r"))))
+            items.append(("ปุ่ม Select", bool(c.get("select"))))
         items.append(("เป้าหมาย", self.goal_ready()))
         return items
 
@@ -3282,6 +3353,9 @@ class App(tk.Tk):
             self.set_tile("btn", c["btn"], lambda p: f"✓  {p[0]}, {p[1]}")
             self.set_tile("confirm", c["confirm"], lambda p: f"✓  {p[0]}, {p[1]}", "ไม่ใช้")
             self.set_tile("region", c["region"], lambda r: f"✓  {r['width']}×{r['height']}  @ ({r['left']}, {r['top']})")
+            self.set_tile("region_l", c.get("region_l"), lambda r: f"✓  {r['width']}×{r['height']}  @ ({r['left']}, {r['top']})")
+            for k_ in ("pick_l", "pick_r", "select"):
+                self.set_tile(k_, c.get(k_), lambda p: f"✓  {p[0]}, {p[1]}")
             for name, lb in self.tab_lbls.items():
                 base = dict(TABS)[name]
                 if name == "setup":
@@ -3325,9 +3399,10 @@ class App(tk.Tk):
             else:
                 tail = ""
             return f"“{kw}”{tail}"
-        if key == "jade":
+        if key in JADE_LIKE:
             rows = [f"แถว {i + 1}: {one(t)}" for i, t in enumerate(c["targets"]) if jade_active(t)]
-            return ("หยุดเมื่อตรงครบทุกแถวนี้พร้อมกัน → " + " · ".join(rows)) if rows else "ยังไม่ได้เปิดแถวใดเลย — เปิดสวิตช์อย่างน้อย 1 แถว"
+            head = "หยุดเมื่อฝั่งซ้ายหรือขวาฝั่งใดฝั่งหนึ่งตรงครบทุกแถวนี้ → " if key == "lunahat" else "หยุดเมื่อตรงครบทุกแถวนี้พร้อมกัน → "
+            return (head + " · ".join(rows)) if rows else "ยังไม่ได้เปิดแถวใดเลย — เปิดสวิตช์อย่างน้อย 1 แถว"
         act = [t for t in c["targets"] if (jade_active(t) if key == "clothing" else t["on"])]
         parts = []
         if act:
@@ -3834,6 +3909,32 @@ class App(tk.Tk):
             self.after(300, lambda: self.capture("ชี้มุมขวาล่างของกรอบ", done))
         self.capture("ชี้มุมซ้ายบนของกรอบ", second)
 
+    def cal_point(self, name, text):
+        """ตั้งจุดคลิกเพิ่มเติมของ Luna Hat (จุดเลือกฝั่งซ้าย/ขวา, ปุ่ม Select) เก็บทั้งพิกัดจอและพิกัดเทียบหน้าต่างเกม"""
+        key = self.key
+
+        def done(p):
+            self.cfg[key][name] = list(p)
+            self.cfg[key][name + "_rel"] = self.rel_of(p)
+            self.refresh_all()
+            self.save_settings()
+        self.capture(text, done)
+
+    def cal_region_l(self):
+        key = self.key
+
+        def second(tl):
+            def done(br):
+                reg = {"left": min(tl[0], br[0]), "top": min(tl[1], br[1]),
+                       "width": max(10, abs(br[0] - tl[0])), "height": max(10, abs(br[1] - tl[1]))}
+                self.cfg[key]["region_l"] = reg
+                o = self.win_origin()
+                self.cfg[key]["region_l_rel"] = ({**reg, "left": reg["left"] - o[0], "top": reg["top"] - o[1]} if o else None)
+                self.refresh_all()
+                self.save_settings()
+            self.after(300, lambda: self.capture("ชี้มุมขวาล่างของกรอบฝั่งซ้าย", done))
+        self.capture("ชี้มุมซ้ายบนของกรอบฝั่งซ้าย (Pre-changes)", second)
+
     # ------------------------------------------------------------ ความเร็ว (FPS)
     def apply_fps_preset(self, name):
         vals = SPEED_PRESETS.get(name)
@@ -3948,7 +4049,7 @@ class App(tk.Tk):
         targets = []
         for idx, (on, kw, cmp_, val) in enumerate(v["rows"]):
             s = val.get().strip()
-            code = "=" if key == "jade" else cmp_.get()
+            code = "=" if key in JADE_LIKE else cmp_.get()
             mx_s = v["maxes"][idx].get().strip() if key == "clothing" else ""
             for label_, x in (("ค่า", s), ("ถึง", mx_s)):
                 if x:
@@ -3973,6 +4074,8 @@ class App(tk.Tk):
             pc.update({"sum_on": bool(v["sum_on"].get()), "sum_target": st, "sum_cmp": v["sum_cmp"].get(),
                        "sum_kw": v["sum_kw"].get().strip(), "combine": v["combine"].get()})
         pc["total_slots"], pc["targets"] = total, targets
+        if key == "lunahat" and "on_fail" in v:
+            pc["on_fail"] = v["on_fail"].get()
         if key in ("rune", "clothing"):
             pc["search_slots"] = v["slots"].get().strip()
             pc["goal"] = v["goal"].get()
@@ -4053,11 +4156,23 @@ class App(tk.Tk):
                                                   ["คืนขนาดหน้าต่างเกมให้เห็นปกติ (เปิดโปรแกรมอื่นทับได้ แต่ห้ามกดย่อ)"], tab="setup"))
                 except Exception:
                     pass
+        if self.key == "lunahat":      # Luna Hat: ต้องมีกรอบฝั่งซ้าย (อ่านเสมอ) · จุดเลือกฝั่งกับปุ่ม Select (ตอนกดเริ่ม)
+            if not c.get("region_l"):
+                probs.append(make_problem("ยังไม่ได้ตั้งกรอบฝั่งซ้าย (Pre-changes)", "โปรแกรมต้องอ่านค่าฝั่งซ้ายเพื่อเทียบกับฝั่งขวา",
+                                          ["แท็บ ① → การ์ด 'กรอบฝั่งซ้าย · Pre' กด 'ตั้งกรอบ (2 จุด)' ครอบทุกแถวฝั่งซ้าย"], tab="setup"))
+            if full:
+                need = [("pick_r", "จุดเลือกฝั่งขวา"), ("select", "ปุ่ม Select")]
+                if c.get("on_fail", "left") in ("left", "better"):
+                    need.insert(0, ("pick_l", "จุดเลือกฝั่งซ้าย"))
+                for k_, nm in need:
+                    if not c.get(k_):
+                        probs.append(make_problem(f"ยังไม่ได้ตั้งตำแหน่ง {nm}", "โปรแกรมต้องคลิกเลือกฝั่งแล้วกด Select แทนคุณ จึงต้องรู้ตำแหน่งนี้",
+                                                  [f"แท็บ ① → การ์ด '{nm}' กด 'ชี้ตำแหน่ง' แล้วเอาเมาส์ไปวางที่ตำแหน่งนั้นในเกม"], tab="setup"))
         setup_ok = not probs
 
         run = json.loads(json.dumps({**com, **c}))
         run["profile"] = self.key
-        if self.key == "jade":
+        if self.key in JADE_LIKE:
             run["slots"] = [i + 1 for i, t in enumerate(c["targets"]) if jade_active(t)]
         elif self.key in SUM_PROFILES:
             run["slots"] = list(range(1, c["total_slots"] + 1))
@@ -4083,6 +4198,14 @@ class App(tk.Tk):
                 run["region"] = dict(c["region_rel"]) if c.get("region_rel") else {
                     "left": c["region"]["left"] - ox, "top": c["region"]["top"] - oy,
                     "width": c["region"]["width"], "height": c["region"]["height"]}
+                if self.key == "lunahat":
+                    for k_ in ("pick_l", "pick_r", "select"):
+                        if c.get(k_):
+                            run[k_] = list(c[k_ + "_rel"]) if c.get(k_ + "_rel") else [c[k_][0] - ox, c[k_][1] - oy]
+                    if c.get("region_l"):
+                        rl = c["region_l"]
+                        run["region_l"] = dict(c["region_l_rel"]) if c.get("region_l_rel") else {
+                            "left": rl["left"] - ox, "top": rl["top"] - oy, "width": rl["width"], "height": rl["height"]}
                 try:
                     l_, t_, r_, b_ = win32gui.GetClientRect(self.hwnd)
                     client = (r_ - l_, b_ - t_)
@@ -4413,6 +4536,33 @@ class App(tk.Tk):
             if "sum" in m:
                 self.log("=> ผลรวม: " + (" + ".join(fmt_num(x) for x in m["vals"]) or "0") + f" = {fmt_num(m['sum'])} (เป้า {run['sum_cmp']} {run['sum_target']})")
             self.log("=> ตรงเงื่อนไขแล้ว" if done else "=> ยังไม่ตรงเงื่อนไข")
+        if run["profile"] == "lunahat":
+            self.log("   ↑ ฝั่งขวา (Post-changes) · ด้านล่างคือฝั่งซ้าย (Pre-changes)")
+            g2 = None
+            try:
+                g2 = Grabber(run["mode"], run["hwnd"])
+                img_l = g2.grab(run["region_l"])
+                ent_l = read_rows(img_l, run["total_slots"])
+                if ent_l is None:
+                    ent_l = read_entries(img_l)
+                p2 = self.save_debug(img_l, "debug_capture_left.png")
+                if p2:
+                    self.log(f"บันทึกภาพฝั่งซ้ายที่: {p2}")
+                self.log(f"ฝั่งซ้ายอ่านได้ {sum(1 for e in ent_l if str(e).strip())} รายการ (ตั้งไว้ {run['total_slots']})")
+                for i, t in enumerate(ent_l, 1):
+                    self.log(f"  ซ้าย ช่อง {i}: {t if str(t).strip() else '(อ่านไม่ได้)'}")
+                if any(t["on"] for t in run["targets"]):
+                    done_l, _m = evaluate(ent_l, run)
+                    self.log("=> ฝั่งซ้าย ตรงเงื่อนไขแล้ว" if done_l else "=> ฝั่งซ้าย ยังไม่ตรงเงื่อนไข")
+                probs_l = diagnose_capture(img_l, run, ent_l)
+                if probs_l:
+                    self.show_problems(probs_l, "ผลจากการทดสอบอ่านค่าฝั่งซ้าย")
+            except Exception as e:
+                log_error("test_read_left")
+                self.show_problems([exception_problem(e, run)], "ขณะทดสอบอ่านค่าฝั่งซ้าย")
+            finally:
+                if g2:
+                    g2.close()
         probs = diagnose_capture(img, run, entries)
         if probs:
             self.show_problems(probs, "ผลจากการทดสอบอ่านค่า")
@@ -4451,7 +4601,7 @@ class App(tk.Tk):
             return
         if self.key in SUM_PROFILES:
             run["goal_n"] = float(run["target_sum"])
-        elif self.key == "jade":
+        elif self.key in JADE_LIKE:
             run["goal_n"] = float(len(run["slots"]))
         else:
             act = [t for t in run["targets"] if (jade_active(t) if self.key == "clothing" else t["on"])]
@@ -4464,7 +4614,7 @@ class App(tk.Tk):
         discord.set(self.key, "running", target=discord_target_text(run))
         self.ring.mode = "run"
         self.set_running(True)
-        threading.Thread(target=self.run_loop, args=(run,), daemon=True).start()
+        threading.Thread(target=self.run_loop_hat if self.key == "lunahat" else self.run_loop, args=(run,), daemon=True).start()
 
     def clear_banners(self):
         try:
@@ -4653,6 +4803,224 @@ class App(tk.Tk):
                 self.msgs.put(("admin", None))
             else:
                 log_error("run_loop")
+                self.log(f"เกิดข้อผิดพลาด: {e}")
+                self.status("เกิดข้อผิดพลาด")
+                problems = [exception_problem(e, cfg)]
+                final_msg = "หยุดเพราะเกิดข้อผิดพลาด"
+                self.alert()
+        finally:
+            if grabber:
+                grabber.close()
+            if self.stop_evt.is_set() and not final_msg:
+                self.status("หยุดแล้ว")
+            if problems:
+                self.msgs.put(("problems_final", (problems, ctx)))
+            self.msgs.put(("done", final_msg))
+
+    # ------------------------------------------------------------ Luna Hat: Reset -> อ่านซ้าย/ขวา -> เลือกฝั่ง -> Select
+    def read_side(self, grabber, rect, cfg, tries=3):
+        """อ่านข้อความ 1 ฝั่ง (ครบทุกช่อง) คืน (entries, อ่านครบไหม, ภาพล่าสุด)"""
+        total, entries, img = cfg["total_slots"], [], None
+        for _ in range(tries):
+            if self.stop_evt.is_set():
+                break
+            img = grabber.grab(rect)
+            rows = read_rows(img, total)
+            entries = rows if rows is not None else read_entries(img)
+            if len(entries) == total and all(str(entries[s_ - 1]).strip() for s_ in cfg["slots"] if s_ <= total):
+                return entries, True, img
+            time.sleep(pace(cfg, 0.3, 0.5))
+        return entries, False, img
+
+    @staticmethod
+    def hat_score(matches):
+        """จำนวนแถวที่ตรงเงื่อนไขในฝั่งนั้น"""
+        return float(sum(1 for x in matches.values() if isinstance(x, list) and x))
+
+    def hat_choose(self, cfg, side):
+        """คลิกเลือกฝั่ง (L/R) แล้วกด Select แล้วรอให้เกมอัปเดต"""
+        do_click(cfg["mode"], cfg["hwnd"], cfg["pick_l" if side == "L" else "pick_r"], cfg["click_hold"])
+        time.sleep(pace(cfg, 0.25, 0.5))
+        do_click(cfg["mode"], cfg["hwnd"], cfg["select"], cfg["click_hold"])
+        time.sleep(max(cfg["min_wait"], cfg["settle"]))
+
+    def run_loop_hat(self, cfg):
+        final_msg = None
+        grabber = None
+        mode, hwnd = cfg["mode"], cfg["hwnd"]
+        best_score = None
+        problems, ctx = [], ""
+        no_change = unread = 0
+        last_entries = []
+        goal_n = cfg.get("goal_n")
+        on_fail = cfg.get("on_fail", "left")
+        SIDE = {"L": "ฝั่งซ้าย (Pre-changes)", "R": "ฝั่งขวา (Post-changes)"}
+        show = lambda ent: " | ".join(f"ช่อง{s_}: {ent[s_ - 1]}" for s_ in cfg["slots"] if s_ <= len(ent))
+        try:
+            for n in (5, 4, 3, 2, 1):
+                if self.stop_evt.is_set():
+                    raise StopIteration
+                tip = "คลิกที่หน้าต่างเกม 1 ครั้ง" if mode == "screen" else "เตรียมพร้อม"
+                self.status(f"เริ่มใน {n} วินาที... {tip}")
+                time.sleep(1)
+            self.msgs.put(("started", None))
+            self.log("⚙ ความเร็วที่ใช้จริง: กดค้าง %g วิ · รอให้ภาพนิ่ง %g วิ · รออย่างน้อย %g วิ · รอนานสุด %g วิ"
+                     % (cfg["click_hold"], cfg["settle"], cfg["min_wait"], cfg["max_wait"]))
+            self.log("🎩 Luna Hat · ไม่ตรงเป้าหมาย → " + dict(HAT_FAIL_LABELS).get(on_fail, on_fail))
+            grabber = Grabber(mode, hwnd)
+            rect, rect_l = cfg["region"], cfg["region_l"]
+
+            # ค่าปัจจุบัน (ฝั่งซ้าย) ก่อนเริ่ม Reset
+            ent_l, ok_l, img_l = self.read_side(grabber, rect_l, cfg)
+            if self.stop_evt.is_set():
+                raise StopIteration
+            if not ok_l:
+                self.status("⚠ อ่านค่าฝั่งซ้ายไม่ครบ หยุดไว้ก่อน")
+                self.alert()
+                problems = unreadable_problems(cfg, img_l, ent_l)
+                ctx = "หยุดก่อนคลิก Reset ครั้งแรก (ยังไม่เสียค่า Reset) · อ่านค่าฝั่งซ้าย (Pre-changes) ไม่ครบ"
+                final_msg = "อ่านค่าฝั่งซ้ายไม่ครบ จึงหยุดก่อนเริ่ม"
+                raise StopIteration
+            done_l, m_l = evaluate(ent_l, cfg)
+            score_l = self.hat_score(m_l)
+            self.log(f"[ปัจจุบัน] ฝั่งซ้าย {'✓' if done_l else '✗'} {show(ent_l)}")
+            if done_l:
+                self.log("\n✅ ฝั่งซ้าย (ค่าปัจจุบัน) ตรงเป้าหมายอยู่แล้ว ไม่ต้อง Reset")
+                self.status("✅ ฝั่งซ้ายตรงเป้าหมายอยู่แล้ว")
+                try:
+                    info = explain_result(cfg, ent_l, m_l, 0)
+                    info["headline"] = SIDE["L"] + ": " + info["headline"]
+                    self.msgs.put(("found", info))
+                except Exception:
+                    log_error("explain_result")
+                self.alert()
+                final_msg = "ได้ค่าที่ต้องการแล้ว! ฝั่งซ้าย (ค่าปัจจุบัน) ตรงเป้าหมายอยู่แล้ว ไม่ได้ Reset"
+                raise StopIteration
+
+            for i in range(1, cfg["max_resets"] + 1):
+                if self.stop_evt.is_set():
+                    break
+                t_a = time.perf_counter()
+                before = grabber.grab(rect)
+                if i == 1:
+                    pre = diagnose_image(before, mode)
+                    if pre:
+                        self.log("⚠ ภาพในกรอบอ่านค่าผิดปกติ จึงหยุดก่อนคลิก Reset (ยังไม่เสียค่า Reset)")
+                        self.status("⚠ ภาพในกรอบอ่านค่าผิดปกติ หยุดก่อนเริ่ม")
+                        self.alert()
+                        problems, ctx = pre, "หยุดก่อนคลิก Reset ครั้งแรก (ยังไม่เสียค่า Reset)"
+                        final_msg = "หยุดก่อนเริ่ม: ภาพในกรอบอ่านค่าผิดปกติ"
+                        break
+                do_click(mode, hwnd, cfg["btn"], cfg["click_hold"])
+                if cfg["confirm"]:
+                    time.sleep(pace(cfg, 0.15, 0.5))
+                    do_click(mode, hwnd, cfg["confirm"], cfg["click_hold"])
+                changed = wait_for_result(grabber, rect, before, cfg, self.stop_evt)
+                if not self.stop_evt.is_set():
+                    if changed is None:
+                        self.log("⚠ ขนาดภาพจากกรอบอ่านค่าเปลี่ยนไประหว่างสุ่ม")
+                        self.status("⚠ ขนาดหน้าต่างเกมเปลี่ยน หยุดไว้ก่อน")
+                        self.alert()
+                        problems = [make_problem(
+                            "ขนาดภาพในกรอบอ่านค่าเปลี่ยนไประหว่างสุ่ม",
+                            "หน้าต่างเกมถูกย่อ/ขยาย/เปลี่ยนความละเอียดกลางคัน กรอบอ่านค่าจึงตัดภาพได้ไม่เหมือนเดิม",
+                            ["อย่าปรับขนาดหรือย่อหน้าต่างเกมระหว่างสุ่ม", "แท็บ ① → ตั้งปุ่ม/กรอบอ่านค่าใหม่ แล้วกดเริ่มใหม่"], tab="setup")]
+                        ctx = f"หยุดที่ Reset ครั้งที่ {i}"
+                        final_msg = "ขนาดหน้าต่างเกมเปลี่ยนระหว่างสุ่ม จึงหยุดไว้ก่อน"
+                        break
+                    if changed:
+                        no_change = 0
+                    else:
+                        no_change += 1
+                        self.log(f"⚠ [{i}] คลิก Reset แล้วภาพในกรอบไม่เปลี่ยน (ติดกัน {no_change} ครั้ง)")
+                        if no_change >= 3:
+                            self.status("⚠ คลิกแล้วภาพไม่เปลี่ยน หยุดไว้ก่อน")
+                            self.alert()
+                            problems = [click_no_effect_problem(cfg, no_change)]
+                            ctx = f"หยุดที่ Reset ครั้งที่ {i} เพื่อไม่ให้เสียค่า Reset เปล่าๆ"
+                            final_msg = "คลิก Reset แล้วภาพไม่เปลี่ยนติดกัน 3 ครั้ง จึงหยุดไว้ก่อน"
+                            break
+                t_b = time.perf_counter()
+
+                ent_r, ok_r, img_r = self.read_side(grabber, rect, cfg)
+                t_c = time.perf_counter()
+                last_entries = ent_r
+                tm = f"  ⏱ รอผล {t_b - t_a:.2f}s · อ่านค่า {t_c - t_b:.2f}s"
+                if self.stop_evt.is_set() and not ok_r:
+                    break
+                if not ok_r:
+                    self.msgs.put(("count", i))
+                    if img_r is not None:
+                        path = self.save_debug(img_r, "debug_fail.png")
+                        if path:
+                            self.log(f"บันทึกภาพที่อ่านไม่ได้ไว้ที่: {path}")
+                    self.log(f"[{i}] อ่านค่าฝั่งขวาไม่ครบ ได้ {sum(1 for e in ent_r if str(e).strip())} รายการ (ต้องเป็น {cfg['total_slots']}): {ent_r}")
+                    unread += 1
+                    if cfg["on_unreadable"] == "stop" or unread >= 10:
+                        self.status("⚠ อ่านค่าไม่ครบ หยุดไว้ก่อน")
+                        self.alert()
+                        problems = unreadable_problems(cfg, img_r, ent_r)
+                        ctx = f"หยุดที่ Reset ครั้งที่ {i} (ยังไม่ได้กดเลือกฝั่ง/Select ในรอบนี้)" + (
+                            "" if cfg["on_unreadable"] == "stop" else f" (อ่านค่าไม่ได้ติดกัน {unread} ครั้ง จึงหยุดแม้ตั้งไว้ว่า 'ข้ามแล้วสุ่มต่อ')")
+                        final_msg = "อ่านค่าฝั่งขวาไม่ครบ จึงหยุดไว้เพื่อไม่ให้สุ่มทับผลที่อาจดี"
+                        break
+                    continue
+                unread = 0
+
+                done_r, m_r = evaluate(ent_r, cfg)
+                score_r = self.hat_score(m_r)
+                best_score = max(score_r, score_l) if best_score is None else max(best_score, score_r, score_l)
+                self.msgs.put(("tick", {"i": i, "best": best_score, "last": score_r, "goal": goal_n, "summed": False}))
+                self.status(f"Reset แล้ว {i} ครั้ง")
+                self.log((f"[{i}] {'✓' if done_r else '✗'} ขวา {show(ent_r)}" if cfg["show_raw"] else f"[{i}] {'✓' if done_r else '✗'}") + tm)
+
+                if done_r:
+                    self.log(f"→ ฝั่งขวาตรงเป้าหมาย: คลิกเลือกฝั่งขวา + Select")
+                    self.hat_choose(cfg, "R")
+                    self.log(f"\n✅ ได้ค่าที่ต้องการแล้ว! (Reset {i} ครั้ง)")
+                    for s_ in cfg["slots"]:
+                        self.log(f"   ช่อง {s_}: {ent_r[s_ - 1]}")
+                    self.status(f"✅ สำเร็จ! Reset {i} ครั้ง")
+                    try:
+                        info = explain_result(cfg, ent_r, m_r, i)
+                        info["headline"] = SIDE["R"] + ": " + info["headline"]
+                        info["why"] += " · โปรแกรมคลิกเลือกฝั่งขวา + กด Select ให้แล้ว (ตรวจในเกมอีกครั้งว่าค่าเข้าตัวแล้ว)"
+                        self.msgs.put(("found", info))
+                    except Exception:
+                        log_error("explain_result")
+                    self.alert()
+                    final_msg = f"ได้ค่าที่ต้องการแล้ว! (Reset {i} ครั้ง) เลือกฝั่งขวา + Select ให้แล้ว"
+                    break
+
+                # ยังไม่ตรง: เลือกฝั่ง + Select ตามที่ตั้งไว้ แล้วค่อย Reset ต่อ
+                if on_fail == "none":
+                    continue
+                side = "R" if (on_fail == "right" or (on_fail == "better" and score_r > score_l)) else "L"
+                if self.stop_evt.is_set():
+                    break
+                self.hat_choose(cfg, side)
+                if side == "R":
+                    ent_l, score_l = ent_r, score_r      # ฝั่งขวาที่เลือก กลายเป็นค่าปัจจุบัน (ฝั่งซ้าย) ของรอบถัดไป
+                self.log(f"   เลือก {SIDE[side]} + Select (ซ้าย {int(score_l)} แถว · ขวา {int(score_r)} แถว ตรงเป้า)")
+            else:
+                self.status("ครบจำนวนครั้งสูงสุดแล้ว")
+                final_msg = "ครบจำนวนครั้งสูงสุดแล้ว แต่ยังไม่ได้ค่าที่ต้องการ"
+                problems = [max_reached_problem(cfg, cfg["max_resets"], last_entries, best_score)]
+                ctx = "โปรแกรมทำงานปกติ แต่ยังไม่เจอค่าที่ตรงเงื่อนไข"
+        except StopIteration:
+            pass
+        except pyautogui.FailSafeException as e:
+            self.log("หยุดฉุกเฉิน (เมาส์ชนมุมซ้ายบนสุด)")
+            self.status("หยุดฉุกเฉิน")
+            problems = [exception_problem(e, cfg)]
+            final_msg = "หยุดฉุกเฉิน: เมาส์ชนมุมซ้ายบนสุดของจอ"
+        except Exception as e:
+            if is_access_denied(e):
+                self.log("⚠ ส่งคลิกเข้าเกมไม่ได้ (Access is denied): เกมรันด้วยสิทธิ์ Administrator แต่ BeeHappy ไม่ใช่")
+                self.status("⚠ ต้องรัน BeeHappy แบบ Administrator")
+                self.msgs.put(("admin", None))
+            else:
+                log_error("run_loop_hat")
                 self.log(f"เกิดข้อผิดพลาด: {e}")
                 self.status("เกิดข้อผิดพลาด")
                 problems = [exception_problem(e, cfg)]
@@ -5637,7 +6005,8 @@ class Launcher(tk.Tk):
     def draw_chips(self):
         cv = self.cv
         cv.delete("chip")
-        n, gap, cx0, cy = len(LAUNCH_ORDER), px(54), px(self.BEE_X), px(410)
+        n = len(LAUNCH_ORDER)
+        gap, cx0, cy = px(min(54, 250.0 / max(1, n - 1))), px(self.BEE_X), px(410)
         cx0 -= gap * (n - 1) / 2.0
         cv.create_text(px(self.BEE_X), px(378), text="เลือกโหมดที่จะใช้งาน", font=self.font(9, True), fill=self.GOLD_DK, tags="chip")
         shown = self.hover[5:] if (self.hover or "").startswith("chip:") else self.mode_key
